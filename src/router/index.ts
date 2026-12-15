@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHashHistory, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useDeviceStore } from '@/stores/device'
 import { useUiStore } from '@/stores/ui'
 import { navItems } from '@/lib/nav'
@@ -29,7 +29,8 @@ export const routes: RouteRecordRaw[] = [
 ]
 
 export const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
+  // 线上（GitHub Pages / 任意静态服务器）用 history 路由；离线单文件版（file://）用 hash 路由。
+  history: __SOLARFLOW_HASH__ ? createWebHashHistory() : createWebHistory(import.meta.env.BASE_URL),
   routes,
   scrollBehavior(to, _from, saved) {
     if (saved) return saved

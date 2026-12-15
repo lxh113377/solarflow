@@ -10,7 +10,8 @@
 全部由 TypeScript 纯函数实现（`src/lib/solar.ts`），页面上的每一个数字都能被手算复核。
 
 在线地址：https://lxh113377.github.io/solarflow/  
-源码仓库：https://github.com/lxh113377/solarflow
+源码仓库：https://github.com/lxh113377/solarflow  
+离线单文件：直接双击 `index.html`（自动跳转同目录 `驭光SOLARFLOW_离线单文件版.html`），或双击 `文档/驭光SOLARFLOW_离线单文件版.html`
 
 ## 快速开始
 
@@ -20,6 +21,7 @@ npm install
 npm run dev        # http://127.0.0.1:5173/solarflow/
 npm run build      # vue-tsc 类型检查 + vite 生产构建 + postbuild 自检 → dist/
 npm run preview    # http://127.0.0.1:4173/solarflow/
+npm run build:offline  # 离线单文件版 -> 驭光SOLARFLOW_离线单文件版.html（双击即开）
 npm test           # Node 原生测试：tests/solar.test.ts（Node ≥ 22.6，直接跑 TS）
 ```
 

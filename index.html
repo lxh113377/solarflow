@@ -8,11 +8,16 @@
     <meta property="og:title" content="驭光 SOLARFLOW · 屋顶光伏与储能一体化管理平台" />
     <meta property="og:description" content="从一片屋顶的日晒，到一张电费单的节省 —— 把每一度电算清楚。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <script>
+      // 源码入口被直接双击（file://）时，跳到同目录的单文件离线版；经 Vite/静态服务器访问时本段不生效。
+      if (location.protocol === 'file:' && /\/03_网站\/index\.html$/i.test(decodeURIComponent(location.pathname))) {
+        location.replace('./驭光SOLARFLOW_离线单文件版.html')
+      }
+    </script>
     <title>驭光 SOLARFLOW · 屋顶光伏与储能一体化管理平台</title>
   </head>
   <body>
     <div id="app"></div>
     <noscript>驭光 SOLARFLOW 需要启用 JavaScript 才能运行。</noscript>
-    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
