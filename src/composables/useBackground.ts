@@ -1,155 +1,179 @@
-import { onBeforeUnmount, onMounted, watch } from 'vue'
+/** 全局动态背景：暖色「日轨」—— 太阳光晕 + 缓慢旋转的光线 + 浮尘 + 视差。
+ *  性能要点：光线扇与浮尘全部预渲染为离屏 sprite，逐帧只做 drawImage + 旋转/位移，零每帧渐变创建、零每帧字符串拼接；
+ *  DPR 上限 1.5，页面隐藏暂停，连续 3 次低于 45fps 自动降级，prefers-reduced-motion 时只画静态一帧。 */
+import { onBeforeUnmount, onMounted } from 'vue'
 import { useUiStore } from '@/stores/ui'
 
-interface Star { x: number; y: number; z: number; r: number; tw: number; hue: number }
+interface Dust { x: number; y: number; z: number; r: number; vx: number; vy: number; a: number; phase: number }
 
-/**
- * 星枢背景引擎 —— 原生 Canvas 2D 三层视差星野 + 星云光斑 + 流星。
- * 性能设计：
- *  1) DPR 上限 1.5，避免 4K 高分屏下像素量爆炸；
- *  2) 星云层离屏预渲染一次，主循环只 blit；
- *  3) document.visibilitychange 自动暂停，不在后台空转；
- *  4) 自适应质量：连续 2s 低于 45fps 自动减少星点数与 DPR；
- *  5) prefers-reduced-motion 时仅绘制一帧静态星空。
- */
+const DUST_TONES = 4
+
 export function useBackground() {
   const ui = useUiStore()
-  let raf = 0
-  let running = false
-  let canvas: HTMLCanvasElement | null = null
-  let ctx: CanvasRenderingContext2D | null = null
-  let stars: Star[] = []
-  let nebula: HTMLCanvasElement | null = null
-  let w = 0, h = 0, dpr = 1
-  let quality = 1
-  let frames = 0, acc = 0, lastFpsPush = 0, lowStreak = 0
-  let last = 0
-  let shoot: { x: number; y: number; vx: number; vy: number; life: number; max: number } | null = null
-  let nextShoot = 3000
-  let t0 = 0
+  let raf = 0; let canvas: HTMLCanvasElement | null = null; let ctx: CanvasRenderingContext2D | null = null
+  let W = 0, H = 0, dpr = 1
+  let t0 = performance.now(), last = t0, frames = 0, acc = 0, fps = 60, lowStreak = 0, quality = 1
+  let mouseX = 0.5, mouseY = 0.5, smoothX = 0.5, smoothY = 0.5
+  let dust: Dust[] = []
+  let off: HTMLCanvasElement | null = null
+  let raySprite: HTMLCanvasElement | null = null
+  let dustSprites: HTMLCanvasElement[] = []
+  let reduced = false
 
   function resize() {
+    canvas = document.getElementById('bg-canvas') as HTMLCanvasElement | null
     if (!canvas) return
-    dpr = Math.min(window.devicePixelRatio || 1, quality >= 1 ? 1.5 : 1)
-    w = window.innerWidth; h = window.innerHeight
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
-    canvas.style.width = w + 'px'; canvas.style.height = h + 'px'
-    ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
-    buildStars()
-    buildNebula()
+    dpr = Math.min(window.devicePixelRatio || 1, quality < 0.8 ? 1 : 1.5)
+    W = window.innerWidth; H = window.innerHeight
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr)
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px'
+    ctx = canvas.getContext('2d', { alpha: false })
+    if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    prerender()
+    prerenderRays()
+    prerenderDust()
+    spawnDust()
+    if (reduced) drawStatic()
   }
 
-  function buildStars() {
-    const area = w * h
-    const base = Math.min(240, Math.max(80, Math.round(area / 9000)))
-    const count = Math.round(base * quality)
-    stars = Array.from({ length: count }, () => {
-      const z = Math.random()
-      return {
-        x: Math.random() * w, y: Math.random() * h, z,
-        r: 0.35 + z * 1.35 * (Math.random() < 0.08 ? 1.9 : 1),
-        tw: Math.random() * Math.PI * 2,
-        hue: Math.random() < 0.22 ? 190 : Math.random() < 0.5 ? 230 : 275
+  /** 静态底：渐变夜空 + 太阳光晕 + 底部冷调，只在尺寸/降级变化时重绘一次 */
+  function prerender() {
+    off = document.createElement('canvas')
+    off.width = Math.max(2, Math.round(W / 2)); off.height = Math.max(2, Math.round(H / 2))
+    const o = off.getContext('2d')!
+    const g = o.createLinearGradient(0, 0, off.width, off.height)
+    g.addColorStop(0, '#0b0a08'); g.addColorStop(0.45, '#140f0a'); g.addColorStop(1, '#1a1108')
+    o.fillStyle = g; o.fillRect(0, 0, off.width, off.height)
+    const sg = o.createRadialGradient(off.width * 0.78, off.height * 0.18, 0, off.width * 0.78, off.height * 0.18, off.width * 0.55)
+    sg.addColorStop(0, 'rgba(255,150,60,0.34)'); sg.addColorStop(0.35, 'rgba(255,91,26,0.15)'); sg.addColorStop(1, 'rgba(255,91,26,0)')
+    o.fillStyle = sg; o.fillRect(0, 0, off.width, off.height)
+    const cg = o.createRadialGradient(off.width * 0.12, off.height * 0.9, 0, off.width * 0.12, off.height * 0.9, off.width * 0.6)
+    cg.addColorStop(0, 'rgba(60,90,120,0.22)'); cg.addColorStop(1, 'rgba(60,90,120,0)')
+    o.fillStyle = cg; o.fillRect(0, 0, off.width, off.height)
+  }
+
+  /** 光线扇：一次画好 9 条线性渐变锥形，之后整张旋转复用 */
+  function prerenderRays() {
+    const rays = 9
+    const R = Math.max(W, H) * 0.75
+    const size = Math.ceil(R * 2)
+    const sp = document.createElement('canvas')
+    sp.width = size; sp.height = size
+    const o = sp.getContext('2d')!
+    o.translate(size / 2, size / 2)
+    const rg = o.createLinearGradient(0, 0, R, 0)
+    rg.addColorStop(0, 'rgba(255,150,60,0.10)'); rg.addColorStop(1, 'rgba(255,150,60,0)')
+    o.fillStyle = rg
+    for (let i = 0; i < rays; i++) {
+      const ang = (i * Math.PI * 2) / rays
+      o.save(); o.rotate(ang)
+      o.beginPath(); o.moveTo(0, 0); o.lineTo(R, -R * 0.035); o.lineTo(R, R * 0.035); o.closePath(); o.fill()
+      o.restore()
+    }
+    raySprite = sp
+  }
+
+  /** 浮尘 sprite：4 种暖色 × 3 档半径，预渲染成小圆点，逐帧只 drawImage */
+  function prerenderDust() {
+    dustSprites = []
+    const radii = [1.4, 2.4, 3.6]
+    for (let t = 0; t < DUST_TONES; t++) {
+      for (let ri = 0; ri < radii.length; ri++) {
+        const r = radii[ri]
+        const s = Math.ceil(r * 2 + 2)
+        const c = document.createElement('canvas')
+        c.width = s * 2; c.height = s * 2
+        const o = c.getContext('2d')!
+        o.scale(2, 2)
+        const g = o.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, r)
+        const hue = 150 + t * 22
+        g.addColorStop(0, `rgba(255,${hue},${60 + t * 12},0.95)`)
+        g.addColorStop(0.55, `rgba(255,${hue},${60 + t * 12},0.35)`)
+        g.addColorStop(1, `rgba(255,${hue},${60 + t * 12},0)`)
+        o.fillStyle = g
+        o.beginPath(); o.arc(s / 2, s / 2, r, 0, Math.PI * 2); o.fill()
+        dustSprites.push(c)
       }
-    })
-  }
-
-  function buildNebula() {
-    const n = document.createElement('canvas')
-    n.width = Math.max(320, Math.round(w / 2)); n.height = Math.max(180, Math.round(h / 2))
-    const c = n.getContext('2d')!
-    const blobs = [
-      { x: 0.16, y: 0.22, r: 0.42, c: '34,211,238', a: 0.15 },
-      { x: 0.84, y: 0.18, r: 0.4, c: '129,140,248', a: 0.17 },
-      { x: 0.68, y: 0.82, r: 0.5, c: '244,63,142', a: 0.12 },
-      { x: 0.26, y: 0.86, r: 0.38, c: '168,85,247', a: 0.11 }
-    ]
-    for (const b of blobs) {
-      const cx = b.x * n.width, cy = b.y * n.height, rad = b.r * Math.max(n.width, n.height)
-      const g = c.createRadialGradient(cx, cy, 0, cx, cy, rad)
-      g.addColorStop(0, `rgba(${b.c},${b.a})`); g.addColorStop(0.55, `rgba(${b.c},${b.a * 0.35})`); g.addColorStop(1, 'rgba(0,0,0,0)')
-      c.fillStyle = g; c.fillRect(0, 0, n.width, n.height)
-    }
-    nebula = n
-  }
-
-  function draw(now: number) {
-    if (!ctx || !canvas) return
-    const t = (now - t0) / 1000
-    ctx.clearRect(0, 0, w, h)
-    // 深空渐变底
-    const bg = ctx.createLinearGradient(0, 0, w * 0.4, h)
-    bg.addColorStop(0, '#050816'); bg.addColorStop(0.55, '#070b24'); bg.addColorStop(1, '#0a0620')
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h)
-    if (nebula) {
-      ctx.globalAlpha = 0.9
-      ctx.drawImage(nebula, 0, 0, w, h)
-      ctx.globalAlpha = 1
-    }
-    // 星点
-    for (const s of stars) {
-      const tw = 0.65 + 0.35 * Math.sin(t * (0.5 + s.z) + s.tw)
-      const hue = 195 + (s.hue - 195) * 0.55
-      ctx.beginPath()
-      ctx.fillStyle = `hsla(${hue},85%,${72 + s.z * 16}%,${(0.35 + s.z * 0.55) * tw})`
-      ctx.arc(s.x, s.y + Math.sin(t * 0.08 + s.tw) * 3 * s.z, s.r, 0, Math.PI * 2)
-      ctx.fill()
-    }
-    // 流星
-    if (t * 1000 > nextShoot && !shoot) {
-      shoot = { x: w * (0.15 + Math.random() * 0.7), y: h * (0.05 + Math.random() * 0.3), vx: 520 + Math.random() * 260, vy: 220 + Math.random() * 120, life: 0, max: 0.9 }
-      nextShoot = t * 1000 + 5200 + Math.random() * 5200
-    }
-    if (shoot) {
-      shoot.life += 1 / 60
-      shoot.x += shoot.vx / 60; shoot.y += shoot.vy / 60
-      const a = Math.max(0, 1 - shoot.life / shoot.max)
-      const lg = ctx.createLinearGradient(shoot.x, shoot.y, shoot.x - shoot.vx * 0.14, shoot.y - shoot.vy * 0.14)
-      lg.addColorStop(0, `rgba(190,245,255,${a * 0.95})`); lg.addColorStop(1, 'rgba(120,200,255,0)')
-      ctx.strokeStyle = lg; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(shoot.x, shoot.y); ctx.lineTo(shoot.x - shoot.vx * 0.14, shoot.y - shoot.vy * 0.14); ctx.stroke()
-      if (shoot.life >= shoot.max) shoot = null
     }
   }
 
-  function loop(now: number) {
-    if (!running) return
-    if (!last) last = now
-    const dt = now - last; last = now
-    draw(now)
+  function spawnDust() {
+    const n = Math.round((W * H) / 26000 * quality)
+    dust = Array.from({ length: Math.max(20, Math.min(140, n)) }, () => ({
+      x: Math.random() * W, y: Math.random() * H, z: 0.3 + Math.random() * 0.7,
+      r: 0.5 + Math.random() * 1.8, vx: (Math.random() - 0.5) * 0.12, vy: -0.05 - Math.random() * 0.12,
+      a: 0.15 + Math.random() * 0.5, phase: Math.random() * 6.283,
+    }))
+  }
+
+  function drawDust(t: number, ox: number, oy: number) {
+    if (!ctx || !dustSprites.length) return
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'
+    for (const d of dust) {
+      const idx = (Math.min(DUST_TONES - 1, Math.floor(d.z * DUST_TONES)) * 3) + Math.min(2, Math.floor(d.r * 1.4))
+      const sp = dustSprites[idx]
+      if (!sp) continue
+      const tw = 0.55 + 0.45 * Math.sin(t * 0.7 + d.phase)
+      const size = sp.width * (0.6 + d.r * 0.25)
+      ctx.globalAlpha = d.a * tw
+      ctx.drawImage(sp, d.x + ox * 0.2 * d.z - size / 2, d.y + oy * 0.2 * d.z - size / 2, size, size)
+    }
+    ctx.restore()
+  }
+
+  /** reduced-motion / 无 rAF：只画一帧静态画面 */
+  function drawStatic() {
+    if (!ctx || !off) return
+    ctx.globalAlpha = 1
+    ctx.drawImage(off, 0, 0, W, H)
+    drawDust(0, 0, 0)
+  }
+
+  function frame(now: number) {
+    const dt = Math.min(64, now - last); last = now
     frames++; acc += dt
     if (acc >= 500) {
-      const fps = Math.round((frames * 1000) / acc)
-      frames = 0; acc = 0
+      fps = Math.round((frames * 1000) / acc); frames = 0; acc = 0
       ui.pushFps(fps)
-      if (fps < 45) { lowStreak++; if (lowStreak >= 4 && quality > 0.45) { quality = Math.max(0.4, quality * 0.72); buildStars(); lowStreak = 0 } }
+      if (fps < 45) { if (++lowStreak >= 3) { quality = Math.max(0.35, quality - 0.15); lowStreak = 0; resize() } }
       else lowStreak = 0
     }
-    raf = requestAnimationFrame(loop)
+    if (ctx && off) {
+      const t = (now - t0) / 1000
+      // 平滑指针视差，避免鼠标移动带来的跳变
+      smoothX += (mouseX - smoothX) * 0.06; smoothY += (mouseY - smoothY) * 0.06
+      const ox = (smoothX - 0.5) * 18, oy = (smoothY - 0.5) * 12
+      ctx.globalAlpha = 1
+      ctx.drawImage(off, 0, 0, W, H)
+      if (raySprite) {
+        ctx.save()
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.translate(W * 0.78 + ox * 0.3, H * 0.18 + oy * 0.3)
+        ctx.rotate(t * 0.02)
+        const s = raySprite.width
+        ctx.drawImage(raySprite, -s / 2, -s / 2, s, s)
+        ctx.restore()
+      }
+      for (const d of dust) {
+        d.x += d.vx * (0.4 + d.z) + ox * 0.0008 * d.z; d.y += d.vy * (0.4 + d.z)
+        if (d.y < -10) { d.y = H + 10; d.x = Math.random() * W }
+        if (d.x < -10) d.x = W + 10; if (d.x > W + 10) d.x = -10
+      }
+      drawDust(t, ox, oy)
+    }
+    raf = requestAnimationFrame(frame)
   }
 
-  function start() {
-    if (running || !canvas) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (reduce) { draw(performance.now()); return }
-    running = true; last = 0; t0 = performance.now(); nextShoot = 2400
-    raf = requestAnimationFrame(loop)
-  }
-  function stop() { running = false; cancelAnimationFrame(raf) }
-
-  function onVis() { if (document.hidden) stop(); else if (!running) { last = 0; start() } }
+  function onMove(e: PointerEvent) { mouseX = e.clientX / Math.max(1, window.innerWidth); mouseY = e.clientY / Math.max(1, window.innerHeight) }
+  function onVis() { if (document.hidden) { cancelAnimationFrame(raf); raf = 0 } else if (!raf && !reduced) { last = performance.now(); raf = requestAnimationFrame(frame) } }
 
   onMounted(() => {
-    canvas = document.getElementById('nebula-bg') as HTMLCanvasElement | null
-    if (!canvas) return
-    ctx = canvas.getContext('2d', { alpha: false })
-    resize()
-    window.addEventListener('resize', resize, { passive: true })
-    document.addEventListener('visibilitychange', onVis)
-    start()
+    reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    resize(); spawnDust()
+    if (reduced) { drawStatic() } else { last = performance.now(); raf = requestAnimationFrame(frame) }
+    window.addEventListener('resize', resize); window.addEventListener('pointermove', onMove, { passive: true }); document.addEventListener('visibilitychange', onVis)
   })
   onBeforeUnmount(() => {
-    stop()
-    window.removeEventListener('resize', resize)
-    document.removeEventListener('visibilitychange', onVis)
+    cancelAnimationFrame(raf); window.removeEventListener('resize', resize); window.removeEventListener('pointermove', onMove); document.removeEventListener('visibilitychange', onVis)
   })
 }

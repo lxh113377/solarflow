@@ -1,4 +1,4 @@
-name: Deploy 星枢 NEBULA to GitHub Pages
+name: Deploy 驭光 SOLARFLOW to GitHub Pages
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
       - name: Typecheck + build
         run: npm run build
         env:
-          NEBULA_BASE: /xingshu-nebula/
+          SOLARFLOW_BASE: /solarflow/
       - name: SPA fallback (404.html) for GitHub Pages
         run: cp dist/index.html dist/404.html
       - name: Sanity check dist

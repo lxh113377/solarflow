@@ -1,18 +1,17 @@
 <script setup lang="ts">
 defineProps<{ size?: number }>()
 </script>
-
 <template>
-  <svg :width="size ?? 34" :height="size ?? 34" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+  <svg :width="size ?? 30" :height="size ?? 30" viewBox="0 0 64 64" fill="none" aria-hidden="true">
     <defs>
-      <radialGradient id="bm-g" cx="50%" cy="45%" r="60%">
-        <stop offset="0" stop-color="#6dfefb"/><stop offset=".55" stop-color="#22d3ee"/><stop offset="1" stop-color="#050816"/>
-      </radialGradient>
+      <linearGradient id="xb-g" x1="0" y1="0" x2="64" y2="64">
+        <stop offset="0" stop-color="#ffd27a"/><stop offset=".55" stop-color="#ffb347"/><stop offset="1" stop-color="#ff5b1a"/>
+      </linearGradient>
     </defs>
-    <rect width="64" height="64" rx="15" fill="#070b24" stroke="rgba(34,211,238,.35)"/>
-    <circle cx="32" cy="30" r="16" stroke="url(#bm-g)" stroke-width="2.4"/>
-    <ellipse cx="32" cy="30" rx="24" ry="8" stroke="#f43f8e" stroke-width="1.6" transform="rotate(-24 32 30)" opacity=".9"/>
-    <circle cx="32" cy="30" r="4.6" fill="#6dfefb"/>
-    <circle cx="49" cy="17" r="2.3" fill="#fbbf24"/>
+    <rect width="64" height="64" rx="14" fill="#15110c" stroke="rgba(255,179,71,.35)"/>
+    <circle cx="32" cy="26" r="10" stroke="url(#xb-g)" stroke-width="2.4"/>
+    <circle cx="32" cy="26" r="4" fill="#ffd27a"/>
+    <path d="M32 8v5M32 39v5M13 26h5M46 26h5M19 13l3.5 3.5M41.5 13 38 16.5M19 39l3.5-3.5M41.5 39 38 35.5" stroke="rgba(255,179,71,.7)" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M14 48h36M20 56h24" stroke="url(#xb-g)" stroke-width="2.6" stroke-linecap="round"/>
   </svg>
 </template>
