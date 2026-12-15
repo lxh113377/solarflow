@@ -47,3 +47,11 @@ npm run preview   # http://127.0.0.1:4173/solarflow/
 ```
 
 固定小组信息：序号15 · 刘星辉 · 25本软件8班 · 学号202599010324（成员仅 1 人）
+
+## 离线双击修复（R9 · 2026-12-16）
+
+- 现象：直接双击 `文档/03_网站/index.html` 打不开/白屏。根因：`index.html` 写死 `<script type="module" src="/src/main.ts">`，`file://` 下浏览器按 CORS 拒绝加载 `/src/main.ts`；且 router 为 `createWebHistory`，file 协议无服务器可回退。
+- 修复：新增 `vite build --mode offline`（`npm run build:offline`）→ `vite-plugin-singlefile` 全内联 + `createWebHashHistory()` + `base: './'` + favicon 内联，输出 `文档/驭光SOLARFLOW_离线单文件版.html`（1183 KB，零外部请求）。
+- `index.html` 不再写死 module 入口：Vite 入口由 `vite.config.ts` 的 `solarflowEntry` 插件注入；源码文件内含 `file://` 跳转脚本，双击时自动跳到同目录离线单文件版。
+- 验证：`qa_offline_entry.py` 双击 `index.html` → 自动进入离线版，8 路由 0 报错、rAF 301 fps；单文件直开 0 报错；dev 8 路由 0 报错；`npm test` 8/8；`npm run build` 通过。ZIP 重新打包 99 条，解压后双击验证 0 报错。
+- 线上：commit `0b28326` Actions success，根路径 200。
