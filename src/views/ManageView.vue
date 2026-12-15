@@ -38,7 +38,7 @@ function fmtTime(t: number) { return new Date(t).toLocaleString('zh-CN', { hour1
 // 报表：对接基线方案的年模拟
 const rep = financeSim({ lat: 31.3, panels: 18, mod: JSON.parse(JSON.stringify({ pMaxW: 620, vmp: 46.2, imp: 13.42, voc: 55.6, isc: 14.2, tempCoeffP: -0.0029, tempCoeffVoc: -0.0025, cells: 144, areaM2: 2.7, efficiency: 0.23, id: 'm620', name: '620W N 型 TOPCon 双面' })), tiltDeg: 25, azimuthDeg: 180, clearness: 0.8, inverterKW: 10, loadKWh: 18, evMode: 'night', batteryKWh: 10.24, pMaxW: 5000, preset: 'js', strategy: 'tou', modulePricePerW: 0.78, inverterPricePerKW: 350, batteryPricePerKWh: 1050, installPricePerKW: 1200 }) as FinanceResult
 const months = ['1 月', '2 月', '3 月', '4 月', '5 月', '6 月', '7 月', '8 月', '9 月', '10 月', '11 月', '12 月']
-const monthShare = [0.052, 0.064, 0.087, 0.101, 0.111, 0.115, 0.126, 0.121, 0.1, 0.076, 0.056, 0.041]
+const monthShare = [0.0556, 0.0637, 0.0881, 0.0984, 0.1086, 0.107, 0.1076, 0.1013, 0.088, 0.074, 0.0564, 0.0512]
 const monthRows = months.map((m, i) => ({ m, pv: Math.round(rep.annualPVKWh * monthShare[i]), save: Math.round(rep.annualSaving * monthShare[i]) }))
 
 function download(name: string, text: string, type = 'text/csv;charset=utf-8') {
